@@ -27,6 +27,9 @@ const (
 	ContainerComponent             ComponentType = 17
 	LabelComponent                 ComponentType = 18
 	FileUploadComponent            ComponentType = 19
+	RadioGroupComponent            ComponentType = 21
+	CheckboxGroupComponent         ComponentType = 22
+	CheckboxComponent              ComponentType = 23
 )
 
 // MessageComponent is a base interface for all message components.
@@ -77,6 +80,12 @@ func (umc *unmarshalableMessageComponent) UnmarshalJSON(src []byte) error {
 		umc.MessageComponent = &Label{}
 	case FileUploadComponent:
 		umc.MessageComponent = &FileUpload{}
+	case RadioGroupComponent:
+		umc.MessageComponent = &RadioGroup{}
+	case CheckboxGroupComponent:
+		umc.MessageComponent = &CheckboxGroup{}
+	case CheckboxComponent:
+		umc.MessageComponent = &Checkbox{}
 	default:
 		return fmt.Errorf("unknown component type: %d", v.Type)
 	}
@@ -665,6 +674,138 @@ func (f FileUpload) MarshalJSON() ([]byte, error) {
 	}{
 		fileUpload: fileUpload(f),
 		Type:       f.Type(),
+	})
+}
+
+// RadioGroupOption is an option of a RadioGroup.
+type RadioGroupOption struct {
+	// Dev-defined value of the option; max 100 characters.
+	Value string `json:"value"`
+	// User-facing label of the option; max 100 characters.
+	Label string `json:"label"`
+	// Optional description of the option; max 100 characters.
+	Description string `json:"description,omitempty"`
+	// Shows the option as selected by default.
+	Default bool `json:"default,omitempty"`
+}
+
+// RadioGroup is an interactive component for picking exactly one of 2-10 options.
+// RadioGroups are only available in modals. They must be placed inside a Label.
+type RadioGroup struct {
+	// Unique identifier for the component; auto populated through increment if not provided.
+	ID       int                `json:"id,omitempty"`
+	CustomID string             `json:"custom_id,omitempty"`
+	Options  []RadioGroupOption `json:"options,omitempty"`
+	// Whether a selection is required to submit the modal (Discord defaults to true).
+	Required *bool `json:"required,omitempty"`
+
+	// Value of the selected option, nil if none was selected. Only populated when
+	// receiving an interaction response; do not fill this manually. Marshaling
+	// omits it when nil (Discord sends null): read a missing value as none.
+	Value *string `json:"value,omitempty"`
+}
+
+// Type is a method to get the type of a component.
+func (RadioGroup) Type() ComponentType {
+	return RadioGroupComponent
+}
+
+// MarshalJSON is a method for marshaling RadioGroup to a JSON object.
+func (r RadioGroup) MarshalJSON() ([]byte, error) {
+	type radioGroup RadioGroup
+
+	return Marshal(struct {
+		radioGroup
+		Type ComponentType `json:"type"`
+	}{
+		radioGroup: radioGroup(r),
+		Type:       r.Type(),
+	})
+}
+
+// CheckboxGroupOption is an option of a CheckboxGroup.
+type CheckboxGroupOption struct {
+	// Dev-defined value of the option; max 100 characters.
+	Value string `json:"value"`
+	// User-facing label of the option; max 100 characters.
+	Label string `json:"label"`
+	// Optional description of the option; max 100 characters.
+	Description string `json:"description,omitempty"`
+	// Shows the option as selected by default.
+	Default bool `json:"default,omitempty"`
+}
+
+// CheckboxGroup is an interactive component for picking any number of 1-10 options.
+// CheckboxGroups are only available in modals. They must be placed inside a Label.
+type CheckboxGroup struct {
+	// Unique identifier for the component; auto populated through increment if not provided.
+	ID       int                   `json:"id,omitempty"`
+	CustomID string                `json:"custom_id,omitempty"`
+	Options  []CheckboxGroupOption `json:"options,omitempty"`
+	// Minimum number of options that must be chosen (0-10, Discord defaults to 1).
+	// Must be nil or at least 1 unless Required is false.
+	MinValues *int `json:"min_values,omitempty"`
+	// Maximum number of options that can be chosen (1-10, Discord defaults to the number of options).
+	MaxValues int `json:"max_values,omitempty"`
+	// Whether a selection is required to submit the modal (Discord defaults to true).
+	Required *bool `json:"required,omitempty"`
+
+	// Values of the selected options, empty if none was selected. Only populated
+	// when receiving an interaction response; do not fill this manually.
+	// Marshaling omits it when empty (Discord sends []): read a missing value as none.
+	Values []string `json:"values,omitempty"`
+}
+
+// Type is a method to get the type of a component.
+func (CheckboxGroup) Type() ComponentType {
+	return CheckboxGroupComponent
+}
+
+// MarshalJSON is a method for marshaling CheckboxGroup to a JSON object.
+func (c CheckboxGroup) MarshalJSON() ([]byte, error) {
+	type checkboxGroup CheckboxGroup
+
+	return Marshal(struct {
+		checkboxGroup
+		Type ComponentType `json:"type"`
+	}{
+		checkboxGroup: checkboxGroup(c),
+		Type:          c.Type(),
+	})
+}
+
+// Checkbox is a single interactive checkbox.
+// Checkboxes are only available in modals. They must be placed inside a Label.
+// A Checkbox cannot be required; use a CheckboxGroup with one option and
+// Required set for a box that must be ticked.
+type Checkbox struct {
+	// Unique identifier for the component; auto populated through increment if not provided.
+	ID       int    `json:"id,omitempty"`
+	CustomID string `json:"custom_id,omitempty"`
+	// Whether the checkbox is checked by default.
+	Default bool `json:"default,omitempty"`
+
+	// Whether the checkbox was checked. Only populated when receiving an
+	// interaction response; do not fill this manually. Marshaling omits it
+	// when false: read a missing value as unchecked.
+	Value bool `json:"value,omitempty"`
+}
+
+// Type is a method to get the type of a component.
+func (Checkbox) Type() ComponentType {
+	return CheckboxComponent
+}
+
+// MarshalJSON is a method for marshaling Checkbox to a JSON object.
+func (c Checkbox) MarshalJSON() ([]byte, error) {
+	type checkbox Checkbox
+
+	return Marshal(struct {
+		checkbox
+		Type ComponentType `json:"type"`
+	}{
+		checkbox: checkbox(c),
+		Type:     c.Type(),
 	})
 }
 

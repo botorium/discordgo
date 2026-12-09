@@ -86,13 +86,55 @@ func (umc *unmarshalableMessageComponent) UnmarshalJSON(src []byte) error {
 		umc.MessageComponent = &CheckboxGroup{}
 	case CheckboxComponent:
 		umc.MessageComponent = &Checkbox{}
-	default:
+	case 0:
+		// null, or an object without a type: malformed, not a new component.
 		return fmt.Errorf("unknown component type: %d", v.Type)
+	default:
+		// Discord adds component types without notice, some never documented
+		// (e.g. 20, the Checkpoint card users share into chat). Failing here
+		// would fail the whole enclosing object, so a MESSAGE_CREATE carrying
+		// one would reach handlers as an empty Message. Keep the raw JSON instead.
+		umc.MessageComponent = &UnknownComponent{
+			ComponentType: v.Type,
+			Raw:           append(json.RawMessage(nil), src...),
+		}
+		return nil
 	}
 	return json.Unmarshal(src, umc.MessageComponent)
 }
 
-// MessageComponentFromJSON is a helper function for unmarshaling message components
+// UnknownComponent holds a component whose type this library does not know.
+// Decoding never fails on an unknown (non-zero) type: the component's type and
+// its original JSON are kept, and marshaling writes that JSON back (whitespace
+// compacted and HTML characters escaped by encoding/json, otherwise the same).
+// It exists to receive and forward such components; do not send one to
+// Discord, which rejects component types it does not accept from bots.
+type UnknownComponent struct {
+	ComponentType ComponentType
+	// Raw is the component's JSON as received from Discord. When set, it is
+	// what MarshalJSON writes, regardless of ComponentType.
+	Raw json.RawMessage
+}
+
+// Type is a method to get the type of a component.
+func (c UnknownComponent) Type() ComponentType {
+	return c.ComponentType
+}
+
+// MarshalJSON writes the component's original JSON back, or only its type if
+// there is none.
+func (c UnknownComponent) MarshalJSON() ([]byte, error) {
+	if len(c.Raw) == 0 {
+		return Marshal(struct {
+			Type ComponentType `json:"type"`
+		}{c.ComponentType})
+	}
+	return c.Raw, nil
+}
+
+// MessageComponentFromJSON is a helper function for unmarshaling message components.
+// A component of a type this library does not know comes back as an
+// *UnknownComponent, not as an error.
 func MessageComponentFromJSON(b []byte) (MessageComponent, error) {
 	var u unmarshalableMessageComponent
 	err := u.UnmarshalJSON(b)

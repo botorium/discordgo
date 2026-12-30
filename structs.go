@@ -133,6 +133,7 @@ type Session struct {
 	listening chan interface{}
 
 	// sequence tracks the current gateway api websocket sequence number
+	// (atomic; see also resumeMutex)
 	sequence *int64
 
 	// stores sessions current Discord Resume Gateway
@@ -143,6 +144,10 @@ type Session struct {
 
 	// stores session ID of current Gateway connection
 	sessionID string
+
+	// guards sessionID and resumeGatewayURL. Separate from the Session lock,
+	// which Open holds while it dispatches READY; nothing else is locked under it.
+	resumeMutex sync.Mutex
 
 	// used to make sure gateway websocket writes do not happen concurrently
 	wsMutex sync.Mutex

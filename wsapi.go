@@ -91,13 +91,13 @@ func (s *Session) Open() error {
 		return ErrWSAlreadyOpen
 	}
 
-	sequence := atomic.LoadInt64(s.sequence)
+	resume := s.loadResumeState()
 
 	var gateway string
 	// Get the gateway to use for the Websocket connection
-	if sequence != 0 && s.sessionID != "" && s.resumeGatewayURL != "" {
-		s.log(LogDebug, "using resume gateway %s", s.resumeGatewayURL)
-		gateway = s.resumeGatewayURL
+	if resume.Sequence != 0 && resume.SessionID != "" && resume.ResumeGatewayURL != "" {
+		s.log(LogDebug, "using resume gateway %s", resume.ResumeGatewayURL)
+		gateway = resume.ResumeGatewayURL
 	} else {
 		if s.gateway == "" {
 			s.gateway, err = s.Gateway()
@@ -174,7 +174,7 @@ func (s *Session) Open() error {
 
 	// Now we send either an Op 2 Identity if this is a brand new
 	// connection or Op 6 Resume if we are resuming an existing connection.
-	if s.sessionID == "" && sequence == 0 {
+	if resume.SessionID == "" && resume.Sequence == 0 {
 
 		// Send Op 2 Identity Packet
 		err = s.identify()
@@ -189,8 +189,8 @@ func (s *Session) Open() error {
 		p := resumePacket{}
 		p.Op = 6
 		p.Data.Token = s.Token
-		p.Data.SessionID = s.sessionID
-		p.Data.Sequence = sequence
+		p.Data.SessionID = resume.SessionID
+		p.Data.Sequence = resume.Sequence
 
 		s.log(LogInformational, "sending resume packet to gateway")
 		s.wsMutex.Lock()
@@ -721,19 +721,22 @@ func (s *Session) dispatchEvent(e *Event) error {
 	// Must respond with a Identify packet.
 	if e.Operation == 9 {
 		s.log(LogInformational, "Closing and reconnecting in response to Op9")
-		s.CloseWithCode(websocket.CloseServiceRestart)
 
 		var resumable bool
-		if err := json.Unmarshal(e.RawData, &resumable); err != nil {
-			s.log(LogError, "error unmarshalling invalid session event, %s", err)
-			return err
+		err := json.Unmarshal(e.RawData, &resumable)
+
+		// Before CloseWithCode, which emits Disconnect: its handlers must not
+		// be offered a session Discord just refused.
+		if err == nil && !resumable {
+			s.log(LogInformational, "Gateway session is not resumable, discarding its information")
+			s.storeResumeState(ResumeState{})
 		}
 
-		if !resumable {
-			s.log(LogInformational, "Gateway session is not resumable, discarding its information")
-			s.resumeGatewayURL = ""
-			s.sessionID = ""
-			atomic.StoreInt64(s.sequence, 0)
+		s.CloseWithCode(websocket.CloseServiceRestart)
+
+		if err != nil {
+			s.log(LogError, "error unmarshalling invalid session event, %s", err)
+			return err
 		}
 
 		s.reconnect()
@@ -895,8 +898,9 @@ func (s *Session) onVoiceStateUpdate(st *VoiceStateUpdate) {
 		return
 	}
 
-	// We only care about events that are about us.
-	if s.State.User.ID != st.UserID {
+	// We only care about events that are about us. State.User is unset after
+	// resuming a session of another process (see SetResumeState).
+	if s.State.User == nil || s.State.User.ID != st.UserID {
 		return
 	}
 
@@ -1003,9 +1007,7 @@ func (s *Session) invalidSessionDuringOpen(e *Event) error {
 
 	if !resumable {
 		s.log(LogInformational, "Gateway session is not resumable, discarding its information")
-		s.resumeGatewayURL = ""
-		s.sessionID = ""
-		atomic.StoreInt64(s.sequence, 0)
+		s.storeResumeState(ResumeState{})
 	}
 
 	s.sendCloseFrame(websocket.CloseServiceRestart)

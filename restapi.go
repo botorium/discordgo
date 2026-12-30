@@ -280,7 +280,9 @@ func (s *Session) RequestWithLockedBucket(method, urlStr, contentType string, b 
 			s.log(LogInformational, "%s Failed (%s), Retrying...", urlStr, resp.Status)
 			response, err = s.RequestWithLockedBucket(method, urlStr, contentType, b, s.Ratelimiter.LockBucketObject(bucket), sequence+1, options...)
 		} else {
-			err = fmt.Errorf("Exceeded Max retries HTTP %s, %s", resp.Status, response)
+			// Reads "Exceeded Max retries HTTP <status>, <body>", as it did before
+			// it wrapped a *RESTError: callers match on that text.
+			err = fmt.Errorf("Exceeded Max retries %w", newRestError(req, resp, response))
 		}
 	case http.StatusTooManyRequests:
 		rl := TooManyRequests{}

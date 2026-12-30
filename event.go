@@ -242,9 +242,9 @@ func (s *Session) onInterface(i interface{}) {
 // onReady handles the ready event.
 func (s *Session) onReady(r *Ready) {
 
-	// Store the SessionID within the Session struct.
+	// Store what a later Resume needs within the Session struct.
+	s.resumeMutex.Lock()
+	defer s.resumeMutex.Unlock()
 	s.sessionID = r.SessionID
-
-	// Store the ResumeGatewayURL within the Session struct.
 	s.resumeGatewayURL = r.ResumeGatewayURL
 }
